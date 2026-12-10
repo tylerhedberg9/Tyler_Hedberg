@@ -1,0 +1,108 @@
+---
+- name: Set up the sign language project
+  hosts: localhost
+  connection: local
+  become: false
+
+  vars:
+    ansible_become_exe: /usr/bin/sudo
+    ansible_python_interpreter: /usr/bin/python3
+    user_home: "{{ lookup('env', 'HOME') }}"
+    project_dir: "{{ playbook_dir }}"
+    miniforge_dir: "{{ user_home }}/miniforge3"
+    environment_dir: "{{ miniforge_dir }}/envs/signlanguage"
+    miniforge_installer: "Miniforge3-Linux-{{ ansible_facts['architecture'] }}.sh"
+    installer_path: "{{ user_home }}/{{ miniforge_installer }}"
+
+  tasks:
+    - name: Check that Application.py exists
+      ansible.builtin.stat:
+        path: "{{ project_dir }}/Application.py"
+      register: application
+
+    - name: Verify project location and architecture
+      ansible.builtin.assert:
+        that:
+          - application.stat.exists
+          - ansible_facts['architecture'] in ['x86_64', 'aarch64']
+        fail_msg: >-
+          This playbook requires x86_64 or aarch64 Linux and Application.py
+          at {{ project_dir }}.
+
+    - name: Install Ubuntu dependencies
+      become: true
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - python3-setuptools
+          - libenchant-2-2
+          - hunspell-en-us
+          - libgl1
+        state: present
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Check whether Miniforge is installed
+      ansible.builtin.stat:
+        path: "{{ miniforge_dir }}/bin/conda"
+      register: miniforge
+
+    - name: Download Miniforge installer
+      ansible.builtin.get_url:
+        url: "https://github.com/conda-forge/miniforge/releases/latest/download/{{ miniforge_installer }}"
+        dest: "{{ installer_path }}"
+        mode: "0600"
+      when: not miniforge.stat.exists
+
+    - name: Install Miniforge
+      ansible.builtin.command:
+        argv:
+          - /bin/bash
+          - "{{ installer_path }}"
+          - -b
+          - -p
+          - "{{ miniforge_dir }}"
+        creates: "{{ miniforge_dir }}/bin/conda"
+
+    - name: Create Python 3.10 environment with Tkinter
+      ansible.builtin.command:
+        argv:
+          - "{{ miniforge_dir }}/bin/conda"
+          - create
+          - --yes
+          - --name
+          - signlanguage
+          - python=3.10
+          - pip
+          - tk
+        creates: "{{ environment_dir }}/bin/python"
+
+    - name: Install project Python packages
+      ansible.builtin.pip:
+        executable: "{{ environment_dir }}/bin/pip"
+        name:
+          - tensorflow==2.12.1
+          - keras==2.12.0
+          - numpy==1.24.3
+          - opencv-python==4.8.1.78
+          - Pillow
+          - pyenchant
+        state: present
+
+    - name: Verify imports and the English dictionary
+      ansible.builtin.command:
+        argv:
+          - "{{ environment_dir }}/bin/python"
+          - -c
+          - >-
+            import tensorflow, keras, numpy, cv2, tkinter, enchant;
+            from PIL import Image, ImageTk;
+            enchant.Dict('en_US');
+            print('Dependencies loaded successfully')
+      changed_when: false
+
+    - name: Show the launch command
+      ansible.builtin.debug:
+        msg: >-
+          cd {{ project_dir }} &&
+          {{ environment_dir }}/bin/python Application.py

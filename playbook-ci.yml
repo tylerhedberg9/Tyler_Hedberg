@@ -1,0 +1,16 @@
+---
+- import_playbook: playbook-portable.yml
+
+- name: Install CI tools
+  hosts: localhost
+  connection: local
+  become: true
+  tasks:
+    - name: Install virtual display an dcheckout dependencies
+      ansible.builtin.apt:
+        name:
+          - xvfb
+          - xauth
+          - nodejs
+        state: present
+
