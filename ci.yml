@@ -1,0 +1,33 @@
+name: Sign Language CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-and-smoke-test:
+    runs-on: debian-arm64
+    steps:
+      - name: Check out code
+        env:
+          CI_REPO_URL: "${{ github.server_url }}/${{ github.repository }}.git"
+          CI_REF: "${{ github.ref }}"
+          CI_SHA: "${{ github.sha }}"
+          CI_TOKEN: "${{ github.token }}"
+        run: |
+          set -eu
+          auth=$(printf 'x-access-token:%s' "$CI_TOKEN"  | base64 -w 0)
+          git init -q
+          git -c "http.extraHeader=Authorization: Basic $auth" fetch --no-tags "$CI_REPO_URL" "$CI_REF"
+          git checkout --detach "$CI_SHA"
+
+      - name: Compile Python source
+        run: |
+          "$HOME/miniforge3/envs/signlanguage/bin/python" -m py_compile Application.py
+
+      - name: Test prediction from a saved photo
+        run: |
+          timeout 120s xvfb-run -a "$HOME/miniforge3/envs/signlanguage/bin/python" tests/smoke_app.py
+
